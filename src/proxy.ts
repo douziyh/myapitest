@@ -6,7 +6,7 @@ const publicPaths = ["/login", "/register"];
 // 不需要鉴权的 API 路径
 const publicApiPaths = ["/api/user/login", "/api/user/register"];
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // 静态资源和 Next.js 内部请求放行

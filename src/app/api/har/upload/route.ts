@@ -23,8 +23,11 @@ export async function POST(request: NextRequest) {
     const harData = JSON.parse(text);
 
     const settings = await prisma.platformSettings.findFirst();
-    const allowedHeaders = settings?.allowedHeaders
-      ? settings.allowedHeaders.split(",").map((h) => h.trim())
+    const configuredHeaders = settings?.allowedHeaders
+      ? settings.allowedHeaders.split(",").map((h) => h.trim()).filter(Boolean)
+      : [];
+    const allowedHeaders = configuredHeaders.length > 0
+      ? configuredHeaders
       : ["Content-Type", "Accept", "Authorization"];
 
     const parsedEntries = parseHarFile(harData, allowedHeaders);

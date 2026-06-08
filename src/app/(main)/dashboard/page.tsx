@@ -136,7 +136,7 @@ export default function DashboardPage() {
               title="接口总数"
               value={stats.apiCount}
               prefix={<ApiOutlined />}
-              valueStyle={{ color: "#1677ff" }}
+              styles={{ content: { color: "#1677ff" } }}
             />
           </Card>
         </Col>
@@ -146,7 +146,7 @@ export default function DashboardPage() {
               title="用例总数"
               value={stats.testCaseCount}
               prefix={<BranchesOutlined />}
-              valueStyle={{ color: "#52c41a" }}
+              styles={{ content: { color: "#52c41a" } }}
             />
           </Card>
         </Col>

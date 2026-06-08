@@ -28,6 +28,7 @@ import {
   EyeOutlined,
   PlusOutlined,
   SearchOutlined,
+  SettingOutlined,
   TagsOutlined,
   UploadOutlined,
 } from "@ant-design/icons";
@@ -120,6 +121,26 @@ interface HarEntry {
   isDuplicate: boolean;
 }
 
+interface ApiSettings {
+  baseUrl: string;
+  tokenMode: string;
+  tokenHeader: string;
+  tokenValue: string;
+  sessionLoginApi: string;
+  sessionCookies: string;
+  allowedHeaders: string;
+}
+
+interface ApiSettingsFormValues {
+  baseUrl?: string;
+  tokenMode?: string;
+  tokenHeader?: string;
+  tokenValue?: string;
+  sessionLoginApi?: string;
+  sessionCookies?: string;
+  allowedHeaders?: string[];
+}
+
 interface TreeScope {
   type: ScopeType;
   id?: string;
@@ -132,6 +153,17 @@ interface RenameTarget {
   type: RenameTargetType;
   id: string;
   name: string;
+}
+
+function splitAllowedHeaders(value?: string) {
+  return Array.from(
+    new Set(
+      (value || "Content-Type,Accept,Authorization")
+        .split(",")
+        .map((header) => header.trim())
+        .filter(Boolean)
+    )
+  );
 }
 
 function formatJsonDisplay(value: string) {
@@ -163,6 +195,7 @@ export default function ApiRepositoryPage() {
   const [detailApiId, setDetailApiId] = useState<string | null>(null);
   const [harOpen, setHarOpen] = useState(false);
   const [manageTagsOpen, setManageTagsOpen] = useState(false);
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
 
   const [platformModalTarget, setPlatformModalTarget] = useState<PlatformModalTarget>(null);
   const [featureModalTarget, setFeatureModalTarget] = useState<FeatureModalTarget>(null);
@@ -185,6 +218,7 @@ export default function ApiRepositoryPage() {
 
   const [createForm] = Form.useForm();
   const [editForm] = Form.useForm();
+  const [apiSettingsForm] = Form.useForm<ApiSettingsFormValues>();
 
   const selectedCreatePlatformId = Form.useWatch("platformId", createForm) as string | undefined;
   const selectedEditPlatformId = Form.useWatch("platformId", editForm) as string | undefined;
@@ -249,6 +283,16 @@ export default function ApiRepositoryPage() {
     },
   });
 
+  const settingsQuery = useQuery({
+    queryKey: ["platform-settings"],
+    queryFn: async () => {
+      const res = await fetch("/api/platform-settings");
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "获取 API 设置失败");
+      return data as { settings: ApiSettings };
+    },
+  });
+
   const createPlatformOptions = useMemo(
     () => platforms.map((platform) => ({ label: platform.name, value: platform.id })),
     [platforms]
@@ -308,6 +352,53 @@ export default function ApiRepositoryPage() {
       response: detailData.api.response || "",
     });
   }, [editMode, detailData, editForm]);
+
+  useEffect(() => {
+    const settings = settingsQuery.data?.settings;
+    if (!settings) return;
+
+    apiSettingsForm.setFieldsValue({
+      baseUrl: settings.baseUrl,
+      tokenMode: settings.tokenMode || "custom",
+      tokenHeader: settings.tokenHeader || "Authorization",
+      tokenValue: settings.tokenValue,
+      sessionLoginApi: settings.sessionLoginApi,
+      sessionCookies: settings.sessionCookies,
+      allowedHeaders: splitAllowedHeaders(settings.allowedHeaders),
+    });
+  }, [apiSettingsForm, settingsQuery.data]);
+
+  const saveApiSettingsMutation = useMutation({
+    mutationFn: async (values: ApiSettingsFormValues) => {
+      const allowedHeaders = Array.from(
+        new Set((values.allowedHeaders || []).map((header) => header.trim()).filter(Boolean))
+      );
+      const res = await fetch("/api/platform-settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          baseUrl: values.baseUrl || "",
+          tokenMode: values.tokenMode || "custom",
+          tokenHeader: values.tokenHeader || "Authorization",
+          tokenValue: values.tokenValue || "",
+          sessionLoginApi: values.sessionLoginApi || "",
+          sessionCookies: values.sessionCookies || "",
+          allowedHeaders: allowedHeaders.join(","),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "保存 API 设置失败");
+      return data;
+    },
+    onSuccess: () => {
+      message.success("API 设置已保存");
+      setApiSettingsOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["platform-settings"] });
+    },
+    onError: (error: Error) => {
+      message.error(error.message || "保存 API 设置失败");
+    },
+  });
 
   const createMutation = useMutation({
     mutationFn: async (values: Record<string, unknown>) => {
@@ -1026,6 +1117,9 @@ export default function ApiRepositoryPage() {
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
               手动新建 API
             </Button>
+            <Button icon={<SettingOutlined />} onClick={() => setApiSettingsOpen(true)}>
+              API 设置
+            </Button>
           </Space>
         </Space>
 
@@ -1269,6 +1363,100 @@ export default function ApiRepositoryPage() {
         confirmLoading={renameMutation.isPending}
       >
         <Input value={renameValue} onChange={(e) => setRenameValue(e.target.value)} placeholder="请输入新名称" />
+      </Modal>
+
+      <Modal
+        title="API 设置"
+        open={apiSettingsOpen}
+        onCancel={() => setApiSettingsOpen(false)}
+        onOk={() => apiSettingsForm.submit()}
+        confirmLoading={saveApiSettingsMutation.isPending}
+        width={760}
+      >
+        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Text type="secondary">
+            这些配置用于 API 维护、HAR 导入和后续接口请求场景；AI 模型和密钥仍在 AI 生成页面配置。
+          </Text>
+          <Form<ApiSettingsFormValues>
+            layout="vertical"
+            form={apiSettingsForm}
+            onFinish={(values) => saveApiSettingsMutation.mutate(values)}
+          >
+            <Form.Item
+              label="环境 Base URL"
+              name="baseUrl"
+              extra="相对路径接口的默认前缀，例如 https://api.example.com。"
+            >
+              <Input placeholder="https://api.example.com" />
+            </Form.Item>
+
+            <Form.Item
+              label="Token 模式"
+              name="tokenMode"
+              extra="控制接口请求时如何携带认证信息。"
+            >
+              <Select
+                options={[
+                  { label: "不追加 Token", value: "none" },
+                  { label: "自定义 Header", value: "custom" },
+                  { label: "Session / Cookie", value: "session" },
+                ]}
+              />
+            </Form.Item>
+
+            <Space align="start" style={{ width: "100%" }}>
+              <Form.Item
+                label="Token Header"
+                name="tokenHeader"
+                extra="例如 Authorization、X-Token。"
+                style={{ flex: 1, minWidth: 260 }}
+              >
+                <Input placeholder="Authorization" />
+              </Form.Item>
+              <Form.Item
+                label="Token Value"
+                name="tokenValue"
+                extra="例如 Bearer xxx，输入框会以密码形式隐藏。"
+                style={{ flex: 1, minWidth: 320 }}
+              >
+                <Input.Password placeholder="Bearer eyJ..." />
+              </Form.Item>
+            </Space>
+
+            <Form.Item
+              label="Session 登录接口"
+              name="sessionLoginApi"
+              extra="为后续自动维护 Session 预留；当前先保存配置。"
+            >
+              <Input placeholder="/api/login 或 https://example.com/login" />
+            </Form.Item>
+
+            <Form.Item
+              label="Session Cookies"
+              name="sessionCookies"
+              extra="需要使用 Cookie 鉴权时填写，例如 sid=xxx; token=yyy。"
+            >
+              <TextArea rows={3} placeholder="sid=xxx; token=yyy" />
+            </Form.Item>
+
+            <Form.Item
+              label="请求头白名单"
+              name="allowedHeaders"
+              extra="HAR 导入时只保留这些 Header，其余 User-Agent、Referer、Sec-Fetch-* 等浏览器噪音 Header 会被过滤。"
+            >
+              <Select
+                mode="tags"
+                tokenSeparators={[","]}
+                placeholder="输入 Header 后回车，例如 Authorization"
+                options={[
+                  { label: "Content-Type", value: "Content-Type" },
+                  { label: "Accept", value: "Accept" },
+                  { label: "Authorization", value: "Authorization" },
+                ]}
+              />
+            </Form.Item>
+          </Form>
+        </Space>
       </Modal>
 
       <Modal

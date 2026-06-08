@@ -1,0 +1,8 @@
+⨯ Another next dev server is already running.
+
+- Local:        http://localhost:3000
+- PID:          1512
+- Dir:          D:\myapitest
+- Log:          .next\dev\logs\next-development.log
+
+Run taskkill /PID 1512 /F to stop it.

@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(npx next dev --webpack -p 3001)",
+      "PowerShell(try { $r = Invoke-WebRequest -Uri \"http://localhost:3001/login\" -UseBasicParsing -TimeoutSec 30; \"STATUS=$\\($r.StatusCode\\)\"; $r.Content.Substring\\(0, [Math]::Min\\(1000, $r.Content.Length\\)\\) } catch { if \\($_.Exception.Response\\) { \"STATUS=$\\([int]$_.Exception.Response.StatusCode\\)\" } \"ERROR=$\\($_.Exception.Message\\)\" })",
+      "PowerShell(try { $r = Invoke-WebRequest -Uri \"http://localhost:3000\" -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 20; \"STATUS=$\\($r.StatusCode\\)\"; \"LOCATION=$\\($r.Headers.Location\\)\" } catch { if \\($_.Exception.Response\\) { \"STATUS=$\\([int]$_.Exception.Response.StatusCode\\)\"; \"LOCATION=$\\($_.Exception.Response.Headers['Location']\\)\" } \"ERROR=$\\($_.Exception.Message\\)\" }1)"
+    ]
+  }
+}

@@ -1,0 +1,308 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ========== 用户域 ==========
+
+model User {
+  id        String   @id @default(uuid())
+  username  String   @unique
+  password  String
+  salt      String
+  role      String   @default("user")    // admin / user
+  status    String   @default("active")  // active / inactive
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sessions Session[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ========== API 仓库 ==========
+
+model Platform {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  features  Feature[]
+}
+
+model Feature {
+  id         String   @id @default(uuid())
+  name       String
+  platformId String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  platform Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  apis     Api[]
+
+  @@unique([platformId, name])
+}
+
+// 旧三层分类，迁移阶段暂时保留，避免本地已有数据直接丢失
+model Classification {
+  id        String   @id @default(uuid())
+  platform  String
+  feature   String
+  action    String
+  createdAt DateTime @default(now())
+
+  apis Api[]
+}
+
+model Tag {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  apiTags ApiTag[]
+}
+
+model ApiTag {
+  id     String @id @default(uuid())
+  apiId  String
+  tagId  String
+
+  api Api  @relation(fields: [apiId], references: [id], onDelete: Cascade)
+  tag Tag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([apiId, tagId])
+}
+
+model Api {
+  id               String         @id @default(uuid())
+  name             String
+  method           String         // GET / POST / PUT / DELETE / PATCH
+  url              String
+  domain           String         @default("")
+  headers          String         @default("{}")  // JSON
+  queryParams      String         @default("{}")  // JSON
+  body             String         @default("")    // JSON string
+  response         String         @default("")    // JSON string
+  responseStatus   Int?
+  responseStatusText String       @default("")
+  responseTime     Int?
+  responseMimeType String         @default("")
+  responseSchema   String         @default("")    // JSON Schema
+  originalHarEntry String         @default("")    // 原始 HAR entry JSON
+  generatedParams  String         @default("{}")  // 自动生成的参数示例
+  featureId        String?
+  classificationId String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  feature        Feature?        @relation(fields: [featureId], references: [id])
+  classification Classification? @relation(fields: [classificationId], references: [id])
+  tags           ApiTag[]
+}
+
+// ========== 测试用例编排 ==========
+
+model TestCase {
+  id                   String   @id @default(uuid())
+  name                 String
+  description          String   @default("")
+  flowConfig           String   @default("{}")  // 完整 JSON（nodes、edges、variables）
+  generationMode       String   @default("manual") // auto / interactive / manual
+  interactiveSessionId String?
+  categoryId           String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  category            TestCaseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  steps               TestStep[]
+  suiteCases          TestSuiteCase[]
+  caseExecutions      TestCaseExecution[]
+}
+
+model TestCaseCategory {
+  id        String   @id @default(uuid())
+  name      String
+  parentId  String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  parent    TestCaseCategory?  @relation("TestCaseCategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  TestCaseCategory[] @relation("TestCaseCategoryTree")
+  testCases TestCase[]
+
+  @@unique([parentId, name])
+  @@index([parentId])
+}
+
+model TestStep {
+  id              String   @id @default(uuid())
+  testCaseId      String
+  stepOrder       Int      // 拓扑序
+  nodeType        String   // api / parallel / wait / assertion / condition
+  nodeId          String   // 对应 flowConfig 中的 node id
+  label           String   @default("")
+  method          String   @default("")
+  url             String   @default("")
+  headers         String   @default("{}")
+  queryParams     String   @default("{}")
+  body            String   @default("")
+  assertions      String   @default("[]")  // JSON array
+  responseExtract String   @default("[]")  // JSON array
+  isCleanup       Boolean  @default(false)
+  waitMs          Int      @default(0)     // wait 节点的延迟毫秒
+  conditionConfig String   @default("{}")  // condition 节点配置
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  testCase        TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+  stepExecutions  TestStepExecution[]
+}
+
+model TestSuite {
+  id                 String   @id @default(uuid())
+  name               String
+  description        String   @default("")
+  environmentConfig  String   @default("{}")  // 独立环境配置 JSON
+  executionMode      String   @default("manual") // manual / scheduled
+  cronExpression     String   @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  cases             TestSuiteCase[]
+  suiteExecutions   TestSuiteExecution[]
+}
+
+model TestSuiteCase {
+  id          String @id @default(uuid())
+  suiteId     String
+  testCaseId  String
+  caseOrder   Int    // 执行顺序
+
+  suite       TestSuite @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  testCase    TestCase  @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+
+  @@unique([suiteId, testCaseId])
+}
+
+// ========== 执行引擎 ==========
+
+model TestSuiteExecution {
+  id          String   @id @default(uuid())
+  suiteId     String
+  status      String   @default("pending") // pending / running / completed / failed / stopped
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  suite       TestSuite        @relation(fields: [suiteId], references: [id])
+  caseExecutions TestCaseExecution[]
+}
+
+model TestCaseExecution {
+  id                  String   @id @default(uuid())
+  suiteExecutionId    String?
+  testCaseId          String
+  status              String   @default("pending") // pending / running / passed / failed / skipped
+  startedAt           DateTime?
+  finishedAt          DateTime?
+  createdAt           DateTime @default(now())
+
+  suiteExecution      TestSuiteExecution? @relation(fields: [suiteExecutionId], references: [id])
+  testCase            TestCase @relation(fields: [testCaseId], references: [id])
+  stepExecutions      TestStepExecution[]
+}
+
+model TestStepExecution {
+  id                  String   @id @default(uuid())
+  caseExecutionId     String
+  testStepId          String
+  nodeId              String   @default("")
+  status              String   @default("pending") // pending / running / passed / failed / skipped
+  requestHeaders      String   @default("")
+  requestBody         String   @default("")
+  responseStatus      Int?
+  responseHeaders     String   @default("")
+  responseBody        String   @default("")
+  responseTime        Int?
+  assertionsResult    String   @default("[]")
+  extractResult       String   @default("{}")
+  errorMessage        String   @default("")
+  startedAt           DateTime?
+  finishedAt          DateTime?
+  createdAt           DateTime @default(now())
+
+  caseExecution       TestCaseExecution @relation(fields: [caseExecutionId], references: [id], onDelete: Cascade)
+  testStep            TestStep @relation(fields: [testStepId], references: [id], onDelete: Cascade)
+
+  logs                ExecutionLog[]
+}
+
+model ExecutionLog {
+  id                  String   @id @default(uuid())
+  stepExecutionId     String
+  level               String   @default("info") // info / warn / error
+  message             String
+  createdAt           DateTime @default(now())
+
+  stepExecution       TestStepExecution @relation(fields: [stepExecutionId], references: [id], onDelete: Cascade)
+}
+
+// ========== AI 对话 ==========
+
+model Conversation {
+  id        String   @id @default(uuid())
+  title     String   @default("")
+  mark      String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages  ConversationMessage[]
+}
+
+model ConversationMessage {
+  id             String   @id @default(uuid())
+  conversationId String
+  role           String   // user / assistant / system
+  content        String
+  messageType    String   @default("content") // content / thinking / tool_call / draft_steps / summary
+  metadata       String   @default("{}")  // 额外信息（如工具调用参数、草案步骤数据）
+  createdAt      DateTime @default(now())
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+// ========== 平台配置 ==========
+
+model PlatformSettings {
+  id              String   @id @default(uuid())
+  baseUrl         String   @default("")
+  tokenMode       String   @default("custom")   // custom / session
+  tokenHeader     String   @default("Authorization")
+  tokenValue      String   @default("")
+  sessionLoginApi String   @default("")
+  sessionCookies  String   @default("")
+  allowedHeaders  String   @default("Content-Type,Accept,Authorization")
+  // AI 配置
+  aiProvider      String   @default("openai")
+  aiModel         String   @default("")
+  aiApiKey        String   @default("")
+  aiBaseUrl       String   @default("")
+  aiTemperature   Float    @default(0.7)
+  aiMaxTokens     Int      @default(4096)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
